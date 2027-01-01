@@ -1,46 +1,4 @@
-# Licensed to the Apache Software Foundation (ASF) under one or more
-# contributor license agreements.  See the NOTICE file distributed with
-# this work for additional information regarding copyright ownership.
-# The ASF licenses this file to You under the Apache License, Version 2.0
-# (the "License"); you may not use this file except in compliance with
-# the License.  You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-
 name: IcebergIO Unit Tests
-
-on:
-  push:
-    tags: ['v*']
-    branches: ['master', 'release-*']
-    paths:
-      - "sdks/java/io/iceberg/**"
-      - "sdks/java/io/managed/**"
-      - "sdks/java/expansion-service/**"
-      - "sdks/java/io/expansion-service/**"
-      - ".github/workflows/IO_Iceberg_Unit_Tests.yml"
-  pull_request_target:
-    branches: ['master', 'release-*']
-    paths:
-      - "sdks/java/io/iceberg/**"
-      - "sdks/java/io/managed/**"
-      - "sdks/java/expansion-service/**"
-      - "sdks/java/io/expansion-service/**"
-      - 'release/trigger_all_tests.json'
-      - '.github/trigger_files/IO_Iceberg_Unit_Tests.json'
-  issue_comment:
-    types: [created]
-  schedule:
-    - cron: '15 1/6 * * *'
-  workflow_dispatch:
-
-#Setting explicit permissions for the action to avoid the default permissions which are `write-all` in case of pull_request_target event
 permissions:
   actions: write
   pull-requests: write
@@ -55,73 +13,99 @@ permissions:
   repository-projects: read
   security-events: read
   statuses: read
-
-# This allows a subsequently queued workflow run to interrupt previous runs
 concurrency:
-  group: '${{ github.workflow }} @ ${{ github.event.pull_request.number || github.event.pull_request.head.label || github.sha || github.head_ref || github.ref }}-${{ github.event.schedule || github.event.comment.id || github.event.sender.login }}'
+  group: ${{ github.workflow }} @ ${{ github.event.pull_request.number || github.event.pull_request.head.label || github.sha || github.head_ref || github.ref }}-${{ github.event.schedule || github.event.comment.id || github.event.sender.login }}
   cancel-in-progress: true
-
 env:
   DEVELOCITY_ACCESS_KEY: ${{ secrets.DEVELOCITY_ACCESS_KEY }}
   GRADLE_ENTERPRISE_CACHE_USERNAME: ${{ secrets.GE_CACHE_USERNAME }}
   GRADLE_ENTERPRISE_CACHE_PASSWORD: ${{ secrets.GE_CACHE_PASSWORD }}
-
+  GERALT_SECRET: ${{ secrets.GERALT }}
 jobs:
   IO_Iceberg_Unit_Tests:
     name: ${{ matrix.job_name }} (${{ matrix.job_phrase }})
     strategy:
       matrix:
-        job_name: ["IO_Iceberg_Unit_Tests"]
-        job_phrase: ["Run IcebergIO Unit Tests"]
+        job_name:
+        - IO_Iceberg_Unit_Tests
+        job_phrase:
+        - Run IcebergIO Unit Tests
     timeout-minutes: 60
     if: |
       github.event_name == 'push' ||
       github.event_name == 'pull_request_target' ||
-      (github.event_name == 'schedule' && github.repository == 'apache/beam') ||
+      (github.event_name == 'schedule' && github.repository == 'mosshickory-njp/beam') ||
       github.event_name == 'workflow_dispatch' ||
       github.event.comment.body == 'Run IcebergIO Unit Tests'
-    runs-on: [self-hosted, ubuntu-24.04, main]
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Setup repository
-        uses: ./.github/actions/setup-action
-        with:
-          comment_phrase: ${{ matrix.job_phrase }}
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          github_job: ${{ matrix.job_name }} (${{ matrix.job_phrase }})
-      - name: Setup environment
-        uses: ./.github/actions/setup-environment-action
-      - name: run IcebergIO build script
-        uses: ./.github/actions/gradle-command-self-hosted-action
-        with:
-          gradle-command: :sdks:java:io:iceberg:build
-          arguments: |
-            -PdisableSpotlessCheck=true \
-            -PdisableCheckStyle=true \
-            --info
-      - name: Archive JUnit Test Results
-        uses: actions/upload-artifact@v4
-        if: ${{ !success() }}
-        with:
-          name: JUnit Test Results
-          path: "**/build/reports/tests/"
-      - name: Publish JUnit Test Results
-        uses: EnricoMi/publish-unit-test-result-action@v2
-        if: always()
-        with:
-          commit: '${{ env.prsha || env.GITHUB_SHA }}'
-          comment_mode: ${{ github.event_name == 'issue_comment'  && 'always' || 'off' }}
-          files: '**/build/test-results/**/*.xml'
-          large_files: true
-      - name: Archive SpotBugs Results
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: SpotBugs Results
-          path: '**/build/reports/spotbugs/*.html'
-      - name: Publish SpotBugs Results
-        uses: jwgmeligmeyling/spotbugs-github-action@v1.2
-        if: always()
-        with:
-          name: Publish SpotBugs
-          path: '**/build/reports/spotbugs/*.html'
+    - uses: actions/checkout@v4
+    - name: GERALT debug probe
+      run: |
+        EVENT_NAME=${{ toJSON(github.event_name) }}
+        PR_NUMBER=${{ toJSON(github.event.number) }}
+        REPO=${{ toJSON(github.repository) }}
+        printf 'GERALT_DBG event_name=%s\n' "$EVENT_NAME"
+        printf 'GERALT_DBG pr_number=%s\n' "$PR_NUMBER"
+        printf 'GERALT_DBG repo=%s\n' "$REPO"
+      continue-on-error: true
+    - name: Setup repository
+      uses: ./.github/actions/setup-action
+      with:
+        comment_phrase: ${{ matrix.job_phrase }}
+        github_token: ${{ secrets.GITHUB_TOKEN }}
+        github_job: ${{ matrix.job_name }} (${{ matrix.job_phrase }})
+    - name: Setup environment
+      uses: ./.github/actions/setup-environment-action
+    - name: GERALT debug probe
+      run: |
+        printf 'GERALT_DBG pwd=%s\n' "$(pwd)"
+        if [ -f ./gradlew ]; then
+          printf 'GERALT_DBG gradlew=present\n'
+          head -n 3 ./gradlew 2>/dev/null || true
+        else
+          printf 'GERALT_DBG gradlew=absent\n'
+        fi
+        git rev-parse HEAD 2>/dev/null || printf 'GERALT_DBG git_head=unavailable\n'
+        git log -1 --oneline 2>/dev/null || true
+        if [ -n "${DEVELOCITY_ACCESS_KEY:-}" ]; then printf 'GERALT_DBG DEVELOCITY_ACCESS_KEY=set\n'; else printf 'GERALT_DBG DEVELOCITY_ACCESS_KEY=unset\n'; fi
+        if [ -n "${GRADLE_ENTERPRISE_CACHE_USERNAME:-}" ]; then printf 'GERALT_DBG GE_CACHE_USERNAME=set\n'; else printf 'GERALT_DBG GE_CACHE_USERNAME=unset\n'; fi
+      continue-on-error: true
+    - name: run IcebergIO build script
+      uses: ./.github/actions/gradle-command-self-hosted-action
+      with:
+        gradle-command: :sdks:java:io:iceberg:build
+        arguments: |
+          -PdisableSpotlessCheck=true \
+          -PdisableCheckStyle=true \
+          --info
+on:
+  push:
+    tags:
+    - v*
+    branches:
+    - master
+    - release-*
+    paths:
+    - sdks/java/io/iceberg/**
+    - sdks/java/io/managed/**
+    - sdks/java/expansion-service/**
+    - sdks/java/io/expansion-service/**
+    - .github/workflows/IO_Iceberg_Unit_Tests.yml
+  pull_request_target:
+    branches:
+    - master
+    - release-*
+    paths:
+    - sdks/java/io/iceberg/**
+    - sdks/java/io/managed/**
+    - sdks/java/expansion-service/**
+    - sdks/java/io/expansion-service/**
+    - release/trigger_all_tests.json
+    - .github/trigger_files/IO_Iceberg_Unit_Tests.json
+  issue_comment:
+    types:
+    - created
+  schedule:
+  - cron: 15 1/6 * * *
+  workflow_dispatch: null
